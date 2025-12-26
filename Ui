@@ -1,0 +1,687 @@
+local function playButtonSound()
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxassetid://140910211"
+    sound.Volume = 1.5
+    sound.Parent = game:GetService("SoundService")
+    sound:Play()
+    game:GetService("Debris"):AddItem(sound, 2)
+end
+
+local executor = "Unknown"
+pcall(function()
+    if typeof(identifyexecutor) == "function" then
+        executor = identifyexecutor()
+    elseif typeof(getexecutorname) == "function" then
+        executor = getexecutorname()
+    elseif syn then
+        executor = "Synapse X"
+    elseif KRNL_LOADED then
+        executor = "KRNL"
+    elseif fluxus then
+        executor = "Fluxus"
+    elseif isexecutorclosure then
+        executor = "Script-Ware"
+    end
+end)
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+
+local ICON_SETTINGS = {
+    Size = UDim2.new(0, 16, 0, 16),
+    Position = UDim2.new(0, 230, 0, 10),
+    OffsetX = 0,
+    OffsetY = 0,
+    CornerRadius = 3,
+    Image = "rbxthumb://type=Asset&id=115981170670736&w=150&h=150",
+    Visible = true
+}
+
+local COLORS = {
+    Background = Color3.fromRGB(57, 55, 72),
+    Border = Color3.fromRGB(30, 30, 40),
+    Text = Color3.fromRGB(230, 230, 230),
+    Line = Color3.fromRGB(170, 170, 180),
+    LineActive = Color3.fromRGB(100, 200, 100),
+    Separator = Color3.fromRGB(100, 98, 115),
+    TabDefault = Color3.fromRGB(45, 43, 60),
+    TabHover = Color3.fromRGB(65, 63, 80),
+    TabActive = Color3.fromRGB(75, 73, 90),
+    ProfileBg = Color3.fromRGB(40, 38, 55),
+    Executor = Color3.fromRGB(255, 105, 180),
+    FPSHigh = Color3.fromRGB(100, 255, 100),
+    FPSMedium = Color3.fromRGB(255, 200, 50),
+    FPSLow = Color3.fromRGB(255, 100, 100),
+    ServerId = Color3.fromRGB(100, 200, 255)
+}
+
+local EXECUTOR_COLORS = {
+    ["Synapse X"] = Color3.fromRGB(0, 255, 140),
+    ["KRNL"] = Color3.fromRGB(255, 165, 0),
+    ["Fluxus"] = Color3.fromRGB(100, 200, 255),
+    ["Script-Ware"] = Color3.fromRGB(147, 112, 219),
+    ["Unknown"] = Color3.fromRGB(255, 105, 180)
+}
+
+local BUTTON_CONFIG = {
+    Size = UDim2.new(0, 160, 0, 35),
+    Position = UDim2.new(0.5, 0, 0, -45),
+    CornerRadius = UDim.new(1, 0)
+}
+
+local WINDOW_CONFIG = {
+    Size = UDim2.new(0, 450, 0, 315),
+    Position = UDim2.new(0.5, -225, 0.5, -157.5)
+}
+
+local EXECUTOR_INFO = {
+    Name = executor,
+    Color = EXECUTOR_COLORS[executor] or EXECUTOR_COLORS["Unknown"]
+}
+
+local function createUICorner(parent, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = radius or UDim.new(0, 8)
+    corner.Parent = parent
+    return corner
+end
+
+local function createUIStroke(parent, color, thickness)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or COLORS.Border
+    stroke.Thickness = thickness or 4
+    stroke.Transparency = 0.05
+    stroke.LineJoinMode = Enum.LineJoinMode.Round
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = parent
+    return stroke
+end
+
+local function setupDragging(dragFrame, targetFrame)
+    local dragging = false
+    local dragInput
+    local dragStart
+    local startPos
+    
+    local function updateDrag(input)
+        local delta = input.Position - dragStart
+        targetFrame.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+    
+    dragFrame.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or
+            input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = targetFrame.Position
+            
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    
+    dragFrame.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or
+            input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            updateDrag(input)
+        end
+    end)
+end
+
+local function getServerId()
+    local serverId = "Unknown"
+    pcall(function()
+        serverId = game.JobId or "Unknown"
+        if serverId == "" or serverId == "Unknown" then
+            local success, result = pcall(function()
+                return HttpService:GetAsync("http://localhost:64989/jobid")
+            end)
+            if success and result then
+                serverId = result
+            end
+        end
+    end)
+    return serverId
+end
+
+local function getServerInfo()
+    local placeId = game.PlaceId
+    local players = #Players:GetPlayers()
+    local maxPlayers = game.Players.MaxPlayers
+    local serverId = getServerId()
+    return {
+        PlaceId = placeId,
+        ServerId = serverId,
+        Players = players,
+        MaxPlayers = maxPlayers,
+        Location = TeleportService:GetLocalPlayerTeleportData() or "Main Server"
+    }
+end
+
+local function getFPS()
+    local fps = math.floor(1 / RunService.RenderStepped:Wait())
+    return fps
+end
+
+local function getFPSColor(fps)
+    if fps >= 60 then
+        return COLORS.FPSHigh
+    elseif fps >= 30 then
+        return COLORS.FPSMedium
+    else
+        return COLORS.FPSLow
+    end
+end
+
+local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "GrapesHubButton"
+screenGui.Parent = playerGui
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.DisplayOrder = 100
+screenGui.ResetOnSpawn = false
+
+local windowScreenGui = Instance.new("ScreenGui")
+windowScreenGui.Name = "GrapesHubWindow"
+windowScreenGui.Parent = playerGui
+windowScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+windowScreenGui.ResetOnSpawn = false
+
+local frame = Instance.new("Frame")
+frame.Name = "OpenCloseButton"
+frame.Parent = screenGui
+frame.BorderSizePixel = 0
+frame.BackgroundColor3 = COLORS.Background
+frame.BackgroundTransparency = 0.04
+frame.Size = BUTTON_CONFIG.Size
+frame.AnchorPoint = Vector2.new(0.5, 0)
+frame.Position = BUTTON_CONFIG.Position
+frame.ZIndex = 100
+
+createUICorner(frame, BUTTON_CONFIG.CornerRadius)
+createUIStroke(frame, COLORS.Border, 4)
+
+local line = Instance.new("Frame")
+line.Name = "SideLine"
+line.Parent = frame
+line.AnchorPoint = Vector2.new(1, 0.5)
+line.Position = UDim2.new(1, -35, 0.5, 0)
+line.Size = UDim2.new(0, 2.5, 0, 28)
+line.BorderSizePixel = 0
+line.BackgroundColor3 = COLORS.Line
+line.BackgroundTransparency = 0.1
+line.ZIndex = frame.ZIndex + 2
+createUICorner(line, UDim.new(1, 0))
+
+local imageLabel = Instance.new("ImageLabel")
+imageLabel.Name = "Icon"
+imageLabel.Parent = frame
+imageLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+imageLabel.Position = UDim2.new(1, -20, 0.5, 0)
+imageLabel.Size = UDim2.new(0, 24, 0, 24)
+imageLabel.BackgroundTransparency = 1
+imageLabel.Image = "rbxthumb://type=Asset&id=136872153313783&w=150&h=150"
+imageLabel.ScaleType = Enum.ScaleType.Fit
+imageLabel.ZIndex = frame.ZIndex + 2
+
+local textLabel = Instance.new("TextLabel")
+textLabel.Name = "ButtonText"
+textLabel.Parent = frame
+textLabel.Text = "Grapes Hub"
+textLabel.Font = Enum.Font.FredokaOne
+textLabel.TextSize = 16
+textLabel.TextColor3 = COLORS.Text
+textLabel.BackgroundTransparency = 1
+textLabel.Position = UDim2.new(0, 15, 0, 0)
+textLabel.Size = UDim2.new(0, 100, 1, 0)
+textLabel.TextXAlignment = Enum.TextXAlignment.Left
+textLabel.ZIndex = frame.ZIndex + 1
+
+local dragFrame = Instance.new("Frame")
+dragFrame.Name = "DragFrame"
+dragFrame.Parent = frame
+dragFrame.BackgroundTransparency = 1
+dragFrame.Position = UDim2.new(1, -35, 0, 0)
+dragFrame.Size = UDim2.new(0, 35, 1, 0)
+dragFrame.ZIndex = frame.ZIndex + 3
+dragFrame.Active = true
+
+local clickFrame = Instance.new("Frame")
+clickFrame.Name = "ClickFrame"
+clickFrame.Parent = frame
+clickFrame.BackgroundTransparency = 1
+clickFrame.Position = UDim2.new(0, 0, 0, 0)
+clickFrame.Size = UDim2.new(1, -35, 1, 0)
+clickFrame.ZIndex = frame.ZIndex + 3
+clickFrame.Active = true
+
+setupDragging(dragFrame, frame)
+
+local windowFrame = Instance.new("Frame")
+windowFrame.Name = "MainWindow"
+windowFrame.Parent = windowScreenGui
+windowFrame.BorderSizePixel = 0
+windowFrame.BackgroundColor3 = COLORS.Background
+windowFrame.BackgroundTransparency = 0.04
+windowFrame.Size = WINDOW_CONFIG.Size
+windowFrame.Position = WINDOW_CONFIG.Position
+windowFrame.Visible = false
+windowFrame.ZIndex = 50
+
+createUICorner(windowFrame)
+createUIStroke(windowFrame, COLORS.Border, 4)
+
+local windowTitle = Instance.new("TextLabel")
+windowTitle.Name = "WindowTitle"
+windowTitle.Parent = windowFrame
+windowTitle.RichText = true
+windowTitle.Text = '<font color="rgb(230,230,230)">Grapes Hub |</font> <font color="rgb(255,105,180)">By: @Onyxdev_.</font>'
+windowTitle.Font = Enum.Font.FredokaOne
+windowTitle.TextSize = 18
+windowTitle.TextColor3 = COLORS.Text
+windowTitle.BackgroundTransparency = 1
+windowTitle.Position = UDim2.new(0, 10.8, 0, 7.2)
+windowTitle.Size = UDim2.new(1, -35, 0, 25.2)
+windowTitle.TextXAlignment = Enum.TextXAlignment.Left
+windowTitle.ZIndex = windowFrame.ZIndex + 1
+
+local windowLine = Instance.new("Frame")
+windowLine.Name = "TitleSeparator"
+windowLine.Parent = windowFrame
+windowLine.BackgroundColor3 = COLORS.Separator
+windowLine.BorderSizePixel = 0
+windowLine.Position = UDim2.new(0, 9, 0, 36)
+windowLine.Size = UDim2.new(1, -18, 0, 1.8)
+windowLine.ZIndex = windowFrame.ZIndex + 1
+createUICorner(windowLine)
+
+local contentFrame = Instance.new("Frame")
+contentFrame.Name = "ContentFrame"
+contentFrame.Parent = windowFrame
+contentFrame.BackgroundTransparency = 1
+contentFrame.BorderSizePixel = 0
+contentFrame.Position = UDim2.new(0, 9, 0, 45)
+contentFrame.Size = UDim2.new(1, -18, 1, -54)
+contentFrame.ZIndex = windowFrame.ZIndex + 1
+
+local contentScrollingFrame = Instance.new("ScrollingFrame")
+contentScrollingFrame.Name = "ContentScrollingFrame"
+contentScrollingFrame.Parent = contentFrame
+contentScrollingFrame.BackgroundTransparency = 1
+contentScrollingFrame.BorderSizePixel = 0
+contentScrollingFrame.Size = UDim2.new(1, 0, 1, 0)
+contentScrollingFrame.ScrollBarThickness = 4
+contentScrollingFrame.ScrollBarImageColor3 = COLORS.Line
+contentScrollingFrame.ScrollBarImageTransparency = 0.5
+contentScrollingFrame.ZIndex = contentFrame.ZIndex + 1
+contentScrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+contentScrollingFrame.VerticalScrollBarInset = Enum.ScrollBarInset.Always
+
+local contentLayout = Instance.new("UIListLayout")
+contentLayout.Parent = contentScrollingFrame
+contentLayout.FillDirection = Enum.FillDirection.Vertical
+contentLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+contentLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+contentLayout.Padding = UDim.new(0, 8)
+
+contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    contentScrollingFrame.CanvasSize = UDim2.new(0, 0, 0, contentLayout.AbsoluteContentSize.Y + 10)
+end)
+
+local profileContainer = Instance.new("Frame")
+profileContainer.Name = "ProfileContainer"
+profileContainer.Parent = contentScrollingFrame
+profileContainer.BackgroundColor3 = COLORS.ProfileBg
+profileContainer.BorderSizePixel = 0
+profileContainer.Size = UDim2.new(1, 0, 0, 140)
+profileContainer.LayoutOrder = 1
+
+createUICorner(profileContainer)
+createUIStroke(profileContainer, COLORS.Border, 2)
+
+local profileTitle = Instance.new("TextLabel")
+profileTitle.Name = "ProfileTitle"
+profileTitle.Parent = profileContainer
+profileTitle.Text = "PROFILE"
+profileTitle.Font = Enum.Font.FredokaOne
+profileTitle.TextSize = 14
+profileTitle.TextColor3 = COLORS.Text
+profileTitle.BackgroundTransparency = 1
+profileTitle.Position = UDim2.new(0, 10, 0, 8)
+profileTitle.Size = UDim2.new(1, -20, 0, 20)
+profileTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local profileLine = Instance.new("Frame")
+profileLine.Name = "ProfileSeparator"
+profileLine.Parent = profileContainer
+profileLine.BackgroundColor3 = COLORS.Separator
+profileLine.BorderSizePixel = 0
+profileLine.Position = UDim2.new(0, 10, 0, 32)
+profileLine.Size = UDim2.new(1, -20, 0, 1)
+createUICorner(profileLine)
+
+local profileContent = Instance.new("Frame")
+profileContent.Name = "ProfileContent"
+profileContent.Parent = profileContainer
+profileContent.BackgroundTransparency = 1
+profileContent.Position = UDim2.new(0, 10, 0, 40)
+profileContent.Size = UDim2.new(1, -20, 1, -50)
+
+local avatarFrame = Instance.new("Frame")
+avatarFrame.Name = "AvatarFrame"
+avatarFrame.Parent = profileContent
+avatarFrame.BackgroundColor3 = Color3.fromRGB(30, 28, 45)
+avatarFrame.BorderSizePixel = 0
+avatarFrame.Position = UDim2.new(0, 0, 0, 0)
+avatarFrame.Size = UDim2.new(0, 60, 0, 60)
+createUICorner(avatarFrame, UDim.new(0, 6))
+
+local avatarImage = Instance.new("ImageLabel")
+avatarImage.Name = "AvatarImage"
+avatarImage.Parent = avatarFrame
+avatarImage.BackgroundTransparency = 1
+avatarImage.Size = UDim2.new(1, 0, 1, 0)
+avatarImage.Position = UDim2.new(0, 0, 0, 0)
+avatarImage.Image = Players:GetUserThumbnailAsync(Players.LocalPlayer.UserId,
+    Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+avatarImage.ScaleType = Enum.ScaleType.Crop
+createUICorner(avatarImage, UDim.new(0, 6))
+
+local infoContainer = Instance.new("Frame")
+infoContainer.Name = "InfoContainer"
+infoContainer.Parent = profileContent
+infoContainer.BackgroundTransparency = 1
+infoContainer.Position = UDim2.new(0, 70, 0, 0)
+infoContainer.Size = UDim2.new(1, -70, 1, 0)
+
+local usernameLabel = Instance.new("TextLabel")
+usernameLabel.Name = "UsernameLabel"
+usernameLabel.Parent = infoContainer
+usernameLabel.Text = "@" .. Players.LocalPlayer.Name
+usernameLabel.Font = Enum.Font.FredokaOne
+usernameLabel.TextSize = 16
+usernameLabel.TextColor3 = COLORS.Text
+usernameLabel.BackgroundTransparency = 1
+usernameLabel.Position = UDim2.new(0, 0, 0, 0)
+usernameLabel.Size = UDim2.new(1, 0, 0, 20)
+usernameLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+local displayNameLabel = Instance.new("TextLabel")
+displayNameLabel.Name = "DisplayNameLabel"
+displayNameLabel.Parent = infoContainer
+displayNameLabel.Text = Players.LocalPlayer.DisplayName
+displayNameLabel.Font = Enum.Font.FredokaOne
+displayNameLabel.TextSize = 12
+displayNameLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
+displayNameLabel.BackgroundTransparency = 1
+displayNameLabel.Position = UDim2.new(0, 0, 0, 22)
+displayNameLabel.Size = UDim2.new(1, 0, 0, 16)
+displayNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+local executorLabel = Instance.new("TextLabel")
+executorLabel.Name = "ExecutorLabel"
+executorLabel.Parent = infoContainer
+executorLabel.Text = "Executor: " .. EXECUTOR_INFO.Name
+executorLabel.Font = Enum.Font.FredokaOne
+executorLabel.TextSize = 12
+executorLabel.TextColor3 = EXECUTOR_INFO.Color
+executorLabel.BackgroundTransparency = 1
+executorLabel.Position = UDim2.new(0, 0, 0, 42)
+executorLabel.Size = UDim2.new(1, 0, 0, 16)
+executorLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+local serverInfo = getServerInfo()
+
+local serverIdLabel = Instance.new("TextLabel")
+serverIdLabel.Name = "ServerIdLabel"
+serverIdLabel.Parent = infoContainer
+serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
+serverIdLabel.Font = Enum.Font.FredokaOne
+serverIdLabel.TextSize = 12
+serverIdLabel.TextColor3 = COLORS.ServerId
+serverIdLabel.BackgroundTransparency = 1
+serverIdLabel.Position = UDim2.new(0, 0, 0, 62)
+serverIdLabel.Size = UDim2.new(1, 0, 0, 16)
+serverIdLabel.TextXAlignment = Enum.TextXAlignment.Left
+serverIdLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+local placeIdLabel = Instance.new("TextLabel")
+placeIdLabel.Name = "PlaceIdLabel"
+placeIdLabel.Parent = infoContainer
+placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
+placeIdLabel.Font = Enum.Font.FredokaOne
+placeIdLabel.TextSize = 12
+placeIdLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
+placeIdLabel.BackgroundTransparency = 1
+placeIdLabel.Position = UDim2.new(0, 0, 0, 82)
+placeIdLabel.Size = UDim2.new(0.5, -5, 0, 16)
+placeIdLabel.TextXAlignment = Enum.TextXAlignment.Left
+placeIdLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+local fpsLabel = Instance.new("TextLabel")
+fpsLabel.Name = "FPSLabel"
+fpsLabel.Parent = infoContainer
+fpsLabel.Text = "FPS: " .. getFPS()
+fpsLabel.Font = Enum.Font.FredokaOne
+fpsLabel.TextSize = 12
+fpsLabel.TextColor3 = getFPSColor(getFPS())
+fpsLabel.BackgroundTransparency = 1
+fpsLabel.Position = UDim2.new(0.5, 5, 0, 82)
+fpsLabel.Size = UDim2.new(0.5, -5, 0, 16)
+fpsLabel.TextXAlignment = Enum.TextXAlignment.Right
+
+local function updateFPS()
+    local lastUpdate = tick()
+    local frameCount = 0
+    local renderSteppedConnection
+    
+    renderSteppedConnection = RunService.RenderStepped:Connect(function()
+        frameCount = frameCount + 1
+        local currentTime = tick()
+        local elapsedTime = currentTime - lastUpdate
+        
+        if elapsedTime >= 1 then
+            local fps = math.floor(frameCount / elapsedTime)
+            frameCount = 0
+            lastUpdate = currentTime
+            
+            if fpsLabel then
+                fpsLabel.Text = "FPS: " .. fps
+                fpsLabel.TextColor3 = getFPSColor(fps)
+            end
+        end
+    end)
+    
+    return renderSteppedConnection
+end
+
+local function updateServerInfo()
+    local serverInfo = getServerInfo()
+    if serverIdLabel then
+        serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
+    end
+    if placeIdLabel then
+        placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
+    end
+end
+
+local fpsConnection = updateFPS()
+local serverUpdateConnection
+serverUpdateConnection = RunService.Heartbeat:Connect(function()
+    if tick() % 5 < 0.1 then
+        updateServerInfo()
+    end
+end)
+
+local function createIcon()
+    local iconImageLabel = Instance.new("ImageLabel")
+    iconImageLabel.Parent = windowFrame
+    iconImageLabel.Name = "DevIcon"
+    iconImageLabel.Image = ICON_SETTINGS.Image
+    iconImageLabel.BackgroundTransparency = 1
+    iconImageLabel.Size = ICON_SETTINGS.Size
+    
+    local finalX = ICON_SETTINGS.Position.X.Offset + ICON_SETTINGS.OffsetX
+    local finalY = ICON_SETTINGS.Position.Y.Offset + ICON_SETTINGS.OffsetY
+    iconImageLabel.Position = UDim2.new(0, finalX, 0, finalY)
+    iconImageLabel.ZIndex = windowTitle.ZIndex + 1
+    iconImageLabel.Visible = ICON_SETTINGS.Visible
+    
+    createUICorner(iconImageLabel, UDim.new(0, ICON_SETTINGS.CornerRadius))
+    return iconImageLabel
+end
+
+local iconImageLabel = createIcon()
+
+local windowDragFrame = Instance.new("Frame")
+windowDragFrame.Name = "WindowDragFrame"
+windowDragFrame.Parent = windowFrame
+windowDragFrame.BackgroundTransparency = 1
+windowDragFrame.Size = UDim2.new(1, 0, 0, 40)
+windowDragFrame.Position = UDim2.new(0, 0, 0, 0)
+windowDragFrame.Active = true
+windowDragFrame.ZIndex = windowFrame.ZIndex + 2
+
+setupDragging(windowDragFrame, windowFrame)
+
+local isWindowOpen = false
+
+local function toggleWindow()
+    isWindowOpen = not isWindowOpen
+    windowFrame.Visible = isWindowOpen
+    line.BackgroundColor3 = isWindowOpen and COLORS.LineActive or COLORS.Line
+    playButtonSound()
+end
+
+clickFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or
+        input.UserInputType == Enum.UserInputType.Touch then
+        toggleWindow()
+    end
+end)
+
+textLabel.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or
+        input.UserInputType == Enum.UserInputType.Touch then
+        toggleWindow()
+    end
+end)
+
+local function updateIconPosition(newX, newY)
+    if newX then
+        ICON_SETTINGS.Position = UDim2.new(0, newX, 0, ICON_SETTINGS.Position.Y.Offset)
+    end
+    if newY then
+        ICON_SETTINGS.Position = UDim2.new(0, ICON_SETTINGS.Position.X.Offset, 0, newY)
+    end
+    if iconImageLabel then
+        local finalX = ICON_SETTINGS.Position.X.Offset + ICON_SETTINGS.OffsetX
+        local finalY = ICON_SETTINGS.Position.Y.Offset + ICON_SETTINGS.OffsetY
+        iconImageLabel.Position = UDim2.new(0, finalX, 0, finalY)
+    end
+end
+
+local function updateIconSize(width, height)
+    ICON_SETTINGS.Size = UDim2.new(0, width, 0, height)
+    if iconImageLabel then
+        iconImageLabel.Size = ICON_SETTINGS.Size
+    end
+end
+
+local function setIconOffset(xOffset, yOffset)
+    ICON_SETTINGS.OffsetX = xOffset or ICON_SETTINGS.OffsetX
+    ICON_SETTINGS.OffsetY = yOffset or ICON_SETTINGS.OffsetY
+    if iconImageLabel then
+        local finalX = ICON_SETTINGS.Position.X.Offset + ICON_SETTINGS.OffsetX
+        local finalY = ICON_SETTINGS.Position.Y.Offset + ICON_SETTINGS.OffsetY
+        iconImageLabel.Position = UDim2.new(0, finalX, 0, finalY)
+    end
+end
+
+local function toggleIconVisibility()
+    ICON_SETTINGS.Visible = not ICON_SETTINGS.Visible
+    if iconImageLabel then
+        iconImageLabel.Visible = ICON_SETTINGS.Visible
+    end
+end
+
+local LMG2L = {
+    toggleWindow = toggleWindow,
+    openWindow = function() 
+        if not isWindowOpen then 
+            toggleWindow() 
+        end 
+    end,
+    closeWindow = function() 
+        if isWindowOpen then 
+            toggleWindow() 
+        end 
+    end,
+    isWindowOpen = function() 
+        return isWindowOpen 
+    end,
+    DevIcon = iconImageLabel,
+    updateIconPosition = updateIconPosition,
+    updateIconSize = updateIconSize,
+    setIconOffset = setIconOffset,
+    toggleIconVisibility = toggleIconVisibility,
+    ICON_SETTINGS = ICON_SETTINGS,
+    EXECUTOR_INFO = EXECUTOR_INFO,
+    getServerId = getServerId,
+    updateFPS = function()
+        local fps = getFPS()
+        if fpsLabel then
+            fpsLabel.Text = "FPS: " .. fps
+            fpsLabel.TextColor3 = getFPSColor(fps)
+        end
+    end,
+    updateServerInfo = function()
+        local serverInfo = getServerInfo()
+        if serverIdLabel then
+            serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
+        end
+        if placeIdLabel then
+            placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
+        end
+    end,
+    updateExecutorInfo = function(name, color)
+        if name then
+            EXECUTOR_INFO.Name = name
+        end
+        if color then
+            EXECUTOR_INFO.Color = color
+        else
+            EXECUTOR_INFO.Color = EXECUTOR_COLORS[name] or EXECUTOR_COLORS["Unknown"]
+        end
+        if executorLabel then
+            executorLabel.Text = "Executor: " .. EXECUTOR_INFO.Name
+            executorLabel.TextColor3 = EXECUTOR_INFO.Color
+        end
+    end,
+    getCurrentFPS = getFPS,
+    getFPSColor = getFPSColor,
+    getServerInfo = getServerInfo,
+    playButtonSound = playButtonSound
+}
+
+return LMG2L
