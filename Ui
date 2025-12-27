@@ -1,8 +1,175 @@
+local ESPConfig = {
+    HighlightMurderer = false,
+    HighlightSheriff = false,
+    HighlightInnocent = false
+}
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+local SoundService = game:GetService("SoundService")
+local LocalPlayer = Players.LocalPlayer
+local PlayerRoleData = {}
+
+local player = game:GetService("Players").LocalPlayer
+local DEFAULT_WALKSPEED = 16
+local DEFAULT_JUMPPOWER = 50
+
+local currentWalkSpeed = DEFAULT_WALKSPEED
+local currentJumpPower = DEFAULT_JUMPPOWER
+local isCustomSpeedEnabled = false
+local isCustomJumpEnabled = false
+
+local function setWalkSpeed(speed)
+    local character = player.Character
+    if character then
+        local humanoid = character:FindFirstChild("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = speed
+        end
+    end
+end
+
+local function setJumpPower(power)
+    local character = player.Character
+    if character then
+        local humanoid = character:FindFirstChild("Humanoid")
+        if humanoid then
+            humanoid.JumpPower = power
+        end
+    end
+end
+
+local function updatePlayerCharacter()
+    player.CharacterAdded:Connect(function(newCharacter)
+        if isCustomSpeedEnabled then
+            task.wait(0.1)
+            setWalkSpeed(currentWalkSpeed)
+        end
+        if isCustomJumpEnabled then
+            task.wait(0.1)
+            setJumpPower(currentJumpPower)
+        end
+    end)
+end
+
+local function IsAnyESPEnabled()
+    return ESPConfig.HighlightMurderer or ESPConfig.HighlightSheriff or ESPConfig.HighlightInnocent
+end
+
+local function GetPlayerESP(player)
+    if player.Character then
+        local espObject = player.Character:FindFirstChild("PlayerESP")
+        if not espObject then
+            espObject = Instance.new("Highlight")
+            espObject.Name = "PlayerESP"
+            espObject.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            espObject.FillTransparency = 0.5
+            espObject.Adornee = player.Character
+            espObject.Parent = player.Character
+        end
+        return espObject
+    end
+    return nil
+end
+
+local function ClearAllESP()
+    for _, player in ipairs(Players:GetPlayers()) do
+        local char = player.Character
+        if char then
+            local esp = char:FindFirstChild("PlayerESP")
+            if esp then
+                esp:Destroy()
+            end
+        end
+    end
+end
+
+local function UpdateESP()
+    if IsAnyESPEnabled() then
+        local murderer = GetMurderer()
+        local sheriff = GetSheriff()
+        
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                local espObject = GetPlayerESP(player)
+                if espObject then
+                    local highlightColor = nil
+                    local shouldHighlight = false
+                    
+                    if ESPConfig.HighlightMurderer and player == murderer then
+                        highlightColor = Color3.fromRGB(255, 0, 0)
+                        shouldHighlight = true
+                    elseif ESPConfig.HighlightSheriff and player == sheriff then
+                        highlightColor = Color3.fromRGB(0, 0, 255)
+                        shouldHighlight = true
+                    elseif ESPConfig.HighlightInnocent and player ~= murderer and player ~= sheriff then
+                        highlightColor = Color3.fromRGB(0, 255, 0)
+                        shouldHighlight = true
+                    end
+                    
+                    espObject.Enabled = shouldHighlight
+                    if shouldHighlight then
+                        espObject.FillColor = highlightColor
+                        espObject.OutlineColor = highlightColor
+                    end
+                end
+            end
+        end
+    else
+        ClearAllESP()
+    end
+end
+
+function GetMurderer()
+    for _, player in ipairs(Players:GetPlayers()) do
+        local char = player.Character
+        if char then
+            if char:FindFirstChild("Knife") or (player.Backpack and player.Backpack:FindFirstChild("Knife")) then
+                return player
+            end
+        end
+    end
+    return nil
+end
+
+function GetSheriff()
+    for _, player in ipairs(Players:GetPlayers()) do
+        local char = player.Character
+        if char then
+            if char:FindFirstChild("Gun") or (player.Backpack and player.Backpack:FindFirstChild("Gun")) then
+                return player
+            end
+        end
+    end
+    return nil
+end
+
+local remotePath = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Gameplay")
+remotePath:WaitForChild("PlayerDataChanged", 5).OnClientEvent:Connect(function(updatedRoleData)
+    PlayerRoleData = updatedRoleData
+    UpdateESP()
+end)
+
+task.spawn(function()
+    while true do
+        repeat
+            task.wait(1.7)
+        until IsAnyESPEnabled()
+        UpdateESP()
+    end
+end)
+
 local function playButtonSound()
     local sound = Instance.new("Sound")
     sound.SoundId = "rbxassetid://140910211"
     sound.Volume = 1.5
-    sound.Parent = game:GetService("SoundService")
+    sound.Parent = SoundService
     sound:Play()
     game:GetService("Debris"):AddItem(sound, 2)
 end
@@ -24,13 +191,164 @@ pcall(function()
     end
 end)
 
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local MarketplaceService = game:GetService("MarketplaceService")
-local RunService = game:GetService("RunService")
-local TeleportService = game:GetService("TeleportService")
-local HttpService = game:GetService("HttpService")
+local ESPManager = {
+    PlayerESPs = {},
+    AllESPEnabled = false,
+    Size = 50,
+    TextSize = 14
+}
+
+local function createPlayerESP(player)
+    local espFolder = CoreGui:FindFirstChild("ESP_Holder")
+    if not espFolder then
+        espFolder = Instance.new("Folder")
+        espFolder.Name = "ESP_Holder"
+        espFolder.Parent = CoreGui
+    end
+    
+    local billboardGui = Instance.new("BillboardGui")
+    billboardGui.Name = player.Name .. "_ESP"
+    billboardGui.AlwaysOnTop = true
+    billboardGui.Size = UDim2.fromOffset(ESPManager.Size, 50)
+    billboardGui.ExtentsOffset = Vector3.new(0, 3, 0)
+    billboardGui.Enabled = false
+    billboardGui.Parent = espFolder
+    
+    local textLabel = Instance.new("TextLabel")
+    textLabel.TextSize = ESPManager.TextSize
+    textLabel.Text = player.Name
+    textLabel.Font = Enum.Font.Legacy
+    textLabel.BackgroundTransparency = 1
+    textLabel.Size = UDim2.fromScale(1, 1)
+    textLabel.TextStrokeTransparency = 0
+    textLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+    textLabel.Parent = billboardGui
+    
+    local function updateESPTarget()
+        if not player or not player.Parent then return end
+        
+        local character = player.Character
+        if not character or not character:FindFirstChildOfClass("Humanoid") then
+            if billboardGui.Enabled then
+                billboardGui.Enabled = false
+            end
+            return
+        end
+        
+        local head = character:FindFirstChild("Head")
+        if head then
+            billboardGui.Adornee = head
+        end
+        
+        local weaponColor = Color3.new(0, 1, 0)
+        
+        if (character:FindFirstChild("Knife")) or 
+           (player.Backpack and player.Backpack:FindFirstChild("Knife")) then
+            weaponColor = Color3.new(1, 0, 0)
+        elseif (character:FindFirstChild("Gun")) or 
+               (player.Backpack and player.Backpack:FindFirstChild("Gun")) then
+            weaponColor = Color3.new(0, 0, 1)
+        end
+        
+        textLabel.TextColor3 = weaponColor
+        billboardGui.Enabled = ESPManager.AllESPEnabled
+    end
+    
+    local updateConnection
+    updateConnection = RunService.Heartbeat:Connect(function()
+        if ESPManager.AllESPEnabled then
+            updateESPTarget()
+        end
+    end)
+    
+    local characterAddedConnection
+    characterAddedConnection = player.CharacterAdded:Connect(function(character)
+        task.wait(0.1)
+        if ESPManager.AllESPEnabled then
+            updateESPTarget()
+        end
+    end)
+    
+    return {
+        BillboardGui = billboardGui,
+        TextLabel = textLabel,
+        UpdateFunction = updateESPTarget,
+        Connection = updateConnection,
+        CharacterConnection = characterAddedConnection,
+        
+        SetEnabled = function(self, enabled)
+            if self.BillboardGui then
+                self.BillboardGui.Enabled = enabled
+            end
+        end,
+        
+        Destroy = function(self)
+            if self.Connection then
+                self.Connection:Disconnect()
+            end
+            if self.CharacterConnection then
+                self.CharacterConnection:Disconnect()
+            end
+            if self.BillboardGui then
+                self.BillboardGui:Destroy()
+            end
+        end
+    }
+end
+
+function ESPManager:Initialize()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= Players.LocalPlayer then
+            self.PlayerESPs[player.Name] = createPlayerESP(player)
+        end
+    end
+    
+    Players.PlayerAdded:Connect(function(player)
+        if player ~= Players.LocalPlayer then
+            task.wait(1)
+            self.PlayerESPs[player.Name] = createPlayerESP(player)
+        end
+    end)
+    
+    Players.PlayerRemoving:Connect(function(player)
+        local esp = self.PlayerESPs[player.Name]
+        if esp then
+            esp:Destroy()
+            self.PlayerESPs[player.Name] = nil
+        end
+    end)
+end
+
+function ESPManager:SetAllESP(enabled)
+    self.AllESPEnabled = enabled
+    for _, esp in pairs(self.PlayerESPs) do
+        esp:SetEnabled(enabled)
+        if enabled then
+            esp:UpdateFunction()
+        end
+    end
+end
+
+function ESPManager:UpdateAllESP()
+    for _, esp in pairs(self.PlayerESPs) do
+        esp:UpdateFunction()
+    end
+end
+
+function ESPManager:Cleanup()
+    for _, esp in pairs(self.PlayerESPs) do
+        esp:Destroy()
+    end
+    self.PlayerESPs = {}
+end
+
+ESPManager:Initialize()
+
+RunService.Heartbeat:Connect(function()
+    if ESPManager.AllESPEnabled then
+        ESPManager:UpdateAllESP()
+    end
+end)
 
 local ICON_SETTINGS = {
     Size = UDim2.new(0, 16, 0, 16),
@@ -57,7 +375,9 @@ local COLORS = {
     FPSHigh = Color3.fromRGB(100, 255, 100),
     FPSMedium = Color3.fromRGB(255, 200, 50),
     FPSLow = Color3.fromRGB(255, 100, 100),
-    ServerId = Color3.fromRGB(100, 200, 255)
+    ServerId = Color3.fromRGB(100, 200, 255),
+    ToggleBorder = Color3.fromRGB(60, 58, 75),
+    ToggleBorderActive = Color3.fromRGB(100, 200, 100)
 }
 
 local EXECUTOR_COLORS = {
@@ -83,6 +403,8 @@ local EXECUTOR_INFO = {
     Name = executor,
     Color = EXECUTOR_COLORS[executor] or EXECUTOR_COLORS["Unknown"]
 }
+
+local TABS = {"Main", "Combat", "Visual", "Teleport", "Emotes", "Farm", "Settings"}
 
 local function createUICorner(parent, radius)
     local corner = Instance.new("UICorner")
@@ -147,6 +469,419 @@ local function setupDragging(dragFrame, targetFrame)
     end)
 end
 
+local function createToggle(parent, config)
+    local config = config or {}
+    local name = config.Name or "Toggle"
+    local defaultValue = config.Default or false
+    local callback = config.Callback or function() end
+    
+    local toggleRow = Instance.new("Frame")
+    toggleRow.Name = name .. "ToggleRow"
+    toggleRow.Parent = parent
+    toggleRow.BackgroundTransparency = 1
+    toggleRow.Size = UDim2.new(1, 0, 0, 35)
+    toggleRow.LayoutOrder = config.LayoutOrder or 1
+    
+    local toggleText = Instance.new("TextLabel")
+    toggleText.Name = name .. "ToggleText"
+    toggleText.Parent = toggleRow
+    toggleText.Text = name
+    toggleText.Font = Enum.Font.FredokaOne
+    toggleText.TextSize = 16
+    toggleText.TextColor3 = COLORS.Text
+    toggleText.BackgroundTransparency = 1
+    toggleText.Position = UDim2.new(0, 0, 0, 0)
+    toggleText.Size = UDim2.new(0.7, 0, 1, 0)
+    toggleText.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local toggleButton = Instance.new("TextButton")
+    toggleButton.Name = name .. "ToggleButton"
+    toggleButton.Parent = toggleRow
+    toggleButton.BackgroundColor3 = Color3.fromRGB(45, 43, 60)
+    toggleButton.BorderSizePixel = 0
+    toggleButton.Size = UDim2.new(0, 50, 0, 25)
+    toggleButton.Position = UDim2.new(1, -55, 0, 5)
+    toggleButton.AutoButtonColor = false
+    toggleButton.Text = ""
+    
+    createUICorner(toggleButton, UDim.new(0, 6))
+    
+    local buttonStroke = Instance.new("UIStroke")
+    buttonStroke.Color = COLORS.ToggleBorder
+    buttonStroke.Thickness = 2
+    buttonStroke.Transparency = 0.1
+    buttonStroke.LineJoinMode = Enum.LineJoinMode.Round
+    buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    buttonStroke.Parent = toggleButton
+    
+    local toggleIndicator = Instance.new("Frame")
+    toggleIndicator.Name = "ToggleIndicator"
+    toggleIndicator.Parent = toggleButton
+    toggleIndicator.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+    toggleIndicator.BorderSizePixel = 0
+    toggleIndicator.Size = UDim2.new(0.4, 0, 0.7, 0)
+    toggleIndicator.Position = defaultValue and UDim2.new(0.55, 0, 0.15, 0) or UDim2.new(0.05, 0, 0.15, 0)
+    
+    local indicatorCorner = Instance.new("UICorner")
+    indicatorCorner.CornerRadius = UDim.new(0, 4)
+    indicatorCorner.Parent = toggleIndicator
+    
+    local indicatorStroke = Instance.new("UIStroke")
+    indicatorStroke.Color = Color3.fromRGB(20, 18, 35)
+    indicatorStroke.Thickness = 1.5
+    indicatorStroke.Transparency = 0.1
+    indicatorStroke.LineJoinMode = Enum.LineJoinMode.Round
+    indicatorStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    indicatorStroke.Parent = toggleIndicator
+    
+    local state = defaultValue
+    
+    local function animateToggle(enable)
+        local tweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        
+        if enable then
+            local colorTween = TweenService:Create(toggleIndicator, tweenInfo, {
+                BackgroundColor3 = Color3.fromRGB(80, 255, 80)
+            })
+            
+            local positionTween = TweenService:Create(toggleIndicator, tweenInfo, {
+                Position = UDim2.new(0.55, 0, 0.15, 0)
+            })
+            
+            local buttonBorderTween = TweenService:Create(buttonStroke, tweenInfo, {
+                Color = COLORS.ToggleBorderActive
+            })
+            
+            colorTween:Play()
+            positionTween:Play()
+            buttonBorderTween:Play()
+            
+            local bgTween = TweenService:Create(toggleButton, tweenInfo, {
+                BackgroundColor3 = Color3.fromRGB(55, 53, 70)
+            })
+            bgTween:Play()
+        else
+            local colorTween = TweenService:Create(toggleIndicator, tweenInfo, {
+                BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+            })
+            
+            local positionTween = TweenService:Create(toggleIndicator, tweenInfo, {
+                Position = UDim2.new(0.05, 0, 0.15, 0)
+            })
+            
+            local buttonBorderTween = TweenService:Create(buttonStroke, tweenInfo, {
+                Color = COLORS.ToggleBorder
+            })
+            
+            colorTween:Play()
+            positionTween:Play()
+            buttonBorderTween:Play()
+            
+            local bgTween = TweenService:Create(toggleButton, tweenInfo, {
+                BackgroundColor3 = Color3.fromRGB(45, 43, 60)
+            })
+            bgTween:Play()
+        end
+    end
+    
+    local function setState(newState, skipCallback)
+        if state ~= newState then
+            state = newState
+            animateToggle(state)
+            
+            if not skipCallback and callback then
+                task.spawn(callback, state)
+            end
+        end
+    end
+    
+    toggleButton.MouseButton1Click:Connect(function()
+        playButtonSound()
+        setState(not state)
+    end)
+    
+    toggleButton.MouseEnter:Connect(function()
+        local tweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        local tween = TweenService:Create(toggleButton, tweenInfo, {
+            BackgroundColor3 = Color3.fromRGB(50, 48, 65)
+        })
+        tween:Play()
+    end)
+    
+    toggleButton.MouseLeave:Connect(function()
+        local tweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        local targetColor = state and Color3.fromRGB(55, 53, 70) or Color3.fromRGB(45, 43, 60)
+        local tween = TweenService:Create(toggleButton, tweenInfo, {
+            BackgroundColor3 = targetColor
+        })
+        tween:Play()
+    end)
+    
+    if defaultValue then
+        animateToggle(true)
+        buttonStroke.Color = COLORS.ToggleBorderActive
+        toggleButton.BackgroundColor3 = Color3.fromRGB(55, 53, 70)
+    end
+    
+    return {
+        Row = toggleRow,
+        Button = toggleButton,
+        Indicator = toggleIndicator,
+        GetState = function() return state end,
+        SetState = function(newState, skipCallback) 
+            setState(newState, skipCallback) 
+        end,
+        Toggle = function(skipCallback) 
+            setState(not state, skipCallback) 
+        end,
+        Destroy = function()
+            toggleRow:Destroy()
+        end
+    }
+end
+
+local function createSlider(parent, config)
+    local config = config or {}
+    local name = config.Name or "Slider"
+    local minValue = config.Min or 0
+    local maxValue = config.Max or 100
+    local defaultValue = math.clamp(config.Default or minValue, minValue, maxValue)
+    local callback = config.Callback or function() end
+    local formatFunc = config.Format or function(value) return tostring(math.floor(value)) end
+
+    local sliderRow = Instance.new("Frame")
+    sliderRow.Name = name .. "SliderRow"
+    sliderRow.Parent = parent
+    sliderRow.BackgroundTransparency = 1
+    sliderRow.Size = UDim2.new(1, 0, 0, 45)
+    sliderRow.LayoutOrder = config.LayoutOrder or 1
+
+    local sliderText = Instance.new("TextLabel")
+    sliderText.Name = name .. "SliderText"
+    sliderText.Parent = sliderRow
+    sliderText.Font = Enum.Font.FredokaOne
+    sliderText.TextSize = 16
+    sliderText.TextColor3 = COLORS.Text
+    sliderText.BackgroundTransparency = 1
+    sliderText.Position = UDim2.new(0, 0, 0, 0)
+    sliderText.Size = UDim2.new(0.7, 0, 0, 20)
+    sliderText.TextXAlignment = Enum.TextXAlignment.Left
+
+    local sliderContainer = Instance.new("Frame")
+    sliderContainer.Name = name .. "SliderContainer"
+    sliderContainer.Parent = sliderRow
+    sliderContainer.BackgroundColor3 = Color3.fromRGB(45, 43, 60)
+    sliderContainer.BorderSizePixel = 0
+    sliderContainer.Size = UDim2.new(1, 0, 0, 20)
+    sliderContainer.Position = UDim2.new(0, 0, 0, 25)
+
+    createUICorner(sliderContainer, UDim.new(0, 4))
+    createUIStroke(sliderContainer, COLORS.Border, 2)
+
+    local sliderFill = Instance.new("Frame")
+    sliderFill.Name = "SliderFill"
+    sliderFill.Parent = sliderContainer
+    sliderFill.BackgroundColor3 = Color3.fromRGB(100, 200, 100)
+    sliderFill.BorderSizePixel = 0
+    sliderFill.ZIndex = 2
+
+    createUICorner(sliderFill, UDim.new(0, 4))
+
+    local sliderButton = Instance.new("TextButton")
+    sliderButton.Name = name .. "SliderButton"
+    sliderButton.Parent = sliderContainer
+    sliderButton.BackgroundTransparency = 1
+    sliderButton.BorderSizePixel = 0
+    sliderButton.Size = UDim2.new(1, 0, 1, 0)
+    sliderButton.Text = ""
+    sliderButton.AutoButtonColor = false
+    sliderButton.ZIndex = 3
+
+    local sliderMarker = Instance.new("Frame")
+    sliderMarker.Name = "SliderMarker"
+    sliderMarker.Parent = sliderContainer
+    sliderMarker.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    sliderMarker.BorderSizePixel = 0
+    sliderMarker.Size = UDim2.new(0, 12, 0, 24)
+    sliderMarker.Position = UDim2.new(0, -6, 0.5, -12)
+    sliderMarker.AnchorPoint = Vector2.new(0, 0.5)
+    sliderMarker.ZIndex = 4
+
+    createUICorner(sliderMarker, UDim.new(0, 3))
+    createUIStroke(sliderMarker, Color3.fromRGB(30, 30, 40), 1.5)
+
+    local currentValue = defaultValue
+    local isDragging = false
+    local lastValue = nil
+    local DEBOUNCE_THRESHOLD = 0.01
+
+    local function updateVisuals()
+        local fillWidth = (currentValue - minValue) / (maxValue - minValue)
+        
+        sliderFill.Size = UDim2.new(fillWidth, 0, 1, 0)
+        sliderFill.Position = UDim2.new(0, 0, 0, 0)
+        
+        if sliderMarker then
+            local markerX = fillWidth * sliderContainer.AbsoluteSize.X
+            if markerX > 0 then
+                local relativeX = markerX / sliderContainer.AbsoluteSize.X
+                sliderMarker.Position = UDim2.new(relativeX, -6, 0.5, -12)
+            else
+                sliderMarker.Position = UDim2.new(0, -6, 0.5, -12)
+            end
+        end
+        
+        sliderText.Text = name .. ": " .. formatFunc(math.floor(currentValue))
+    end
+
+    local function debouncedCallback(value)
+        if lastValue == nil or math.abs((value - lastValue) / (maxValue - minValue)) >= DEBOUNCE_THRESHOLD then
+            lastValue = value
+            if callback then
+                callback(value)
+            end
+        end
+    end
+
+    local function setValue(newValue, skipCallback, instantUpdate)
+        newValue = math.clamp(newValue, minValue, maxValue)
+        
+        if math.floor(currentValue) ~= math.floor(newValue) then
+            currentValue = newValue
+            
+            if instantUpdate then
+                updateVisuals()
+            else
+                local tweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                local fillWidth = (currentValue - minValue) / (maxValue - minValue)
+                
+                local fillTween = TweenService:Create(sliderFill, tweenInfo, {
+                    Size = UDim2.new(fillWidth, 0, 1, 0)
+                })
+                fillTween:Play()
+                
+                if sliderMarker then
+                    local markerX = fillWidth * sliderContainer.AbsoluteSize.X
+                    if markerX > 0 then
+                        local relativeX = markerX / sliderContainer.AbsoluteSize.X
+                        local markerTween = TweenService:Create(sliderMarker, tweenInfo, {
+                            Position = UDim2.new(relativeX, -6, 0.5, -12)
+                        })
+                        markerTween:Play()
+                    else
+                        local markerTween = TweenService:Create(sliderMarker, tweenInfo, {
+                            Position = UDim2.new(0, -6, 0.5, -12)
+                        })
+                        markerTween:Play()
+                    end
+                end
+            end
+            
+            sliderText.Text = name .. ": " .. formatFunc(math.floor(currentValue))
+            
+            if not skipCallback then
+                debouncedCallback(currentValue)
+            end
+        end
+    end
+
+    local function getValueFromInput(input)
+        local containerPos = sliderContainer.AbsolutePosition
+        local containerSize = sliderContainer.AbsoluteSize.X
+        
+        local relativeX = math.clamp((input.Position.X - containerPos.X) / containerSize, 0, 1)
+        return minValue + (maxValue - minValue) * relativeX
+    end
+
+    sliderButton.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or
+           input.UserInputType == Enum.UserInputType.Touch then
+            isDragging = true
+            playButtonSound()
+            setValue(getValueFromInput(input))
+        end
+    end)
+
+    sliderButton.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or
+           input.UserInputType == Enum.UserInputType.Touch then
+            isDragging = false
+        end
+    end)
+
+    sliderButton.InputChanged:Connect(function(input)
+        if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or
+           input.UserInputType == Enum.UserInputType.Touch) then
+            setValue(getValueFromInput(input))
+        end
+    end)
+
+    updateVisuals()
+    if defaultValue ~= minValue then
+        debouncedCallback(defaultValue)
+    end
+
+    return {
+        Row = sliderRow,
+        Container = sliderContainer,
+        Fill = sliderFill,
+        Marker = sliderMarker,
+        
+        GetValue = function() 
+            return currentValue 
+        end,
+        
+        SetValue = function(newValue, skipCallback, instantUpdate) 
+            setValue(newValue, skipCallback, instantUpdate) 
+        end,
+        
+        Increment = function(amount, skipCallback)
+            amount = amount or 1
+            setValue(currentValue + amount, skipCallback)
+        end,
+        
+        Decrement = function(amount, skipCallback)
+            amount = amount or 1
+            setValue(currentValue - amount, skipCallback)
+        end,
+        
+        Reset = function(skipCallback)
+            setValue(defaultValue, skipCallback, true)
+        end,
+        
+        SetRange = function(newMin, newMax, skipCallback)
+            if newMin then minValue = newMin end
+            if newMax then maxValue = newMax end
+            setValue(math.clamp(currentValue, minValue, maxValue), skipCallback, true)
+        end,
+        
+        UpdateFormat = function(newFormatFunc)
+            if type(newFormatFunc) == "function" then
+                formatFunc = newFormatFunc
+                sliderText.Text = name .. ": " .. formatFunc(math.floor(currentValue))
+            end
+        end,
+        
+        SetColor = function(color)
+            if color then
+                sliderFill.BackgroundColor3 = color
+            end
+        end,
+        
+        SetEnabled = function(enabled)
+            sliderButton.Active = enabled
+            sliderFill.BackgroundTransparency = enabled and 0 or 0.5
+            if sliderMarker then
+                sliderMarker.Visible = enabled
+            end
+        end,
+        
+        Destroy = function()
+            sliderRow:Destroy()
+        end
+    }
+end
+
 local function getServerId()
     local serverId = "Unknown"
     pcall(function()
@@ -178,8 +913,7 @@ local function getServerInfo()
 end
 
 local function getFPS()
-    local fps = math.floor(1 / RunService.RenderStepped:Wait())
-    return fps
+    return math.floor(1 / RunService.RenderStepped:Wait())
 end
 
 local function getFPSColor(fps)
@@ -192,7 +926,7 @@ local function getFPSColor(fps)
     end
 end
 
-local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "GrapesHubButton"
 screenGui.Parent = playerGui
@@ -314,224 +1048,647 @@ windowLine.Size = UDim2.new(1, -18, 0, 1.8)
 windowLine.ZIndex = windowFrame.ZIndex + 1
 createUICorner(windowLine)
 
+local tabPanel = Instance.new("Frame")
+tabPanel.Name = "TabPanel"
+tabPanel.Parent = windowFrame
+tabPanel.BackgroundColor3 = COLORS.TabDefault
+tabPanel.BorderSizePixel = 0
+tabPanel.Position = UDim2.new(0, 9, 0, 45)
+tabPanel.Size = UDim2.new(1, -18, 0, 40)
+tabPanel.ZIndex = windowFrame.ZIndex + 1
+createUICorner(tabPanel)
+
+local tabsScrollingFrame = Instance.new("ScrollingFrame")
+tabsScrollingFrame.Name = "TabsScrollingFrame"
+tabsScrollingFrame.Parent = tabPanel
+tabsScrollingFrame.BackgroundTransparency = 1
+tabsScrollingFrame.BorderSizePixel = 0
+tabsScrollingFrame.Position = UDim2.new(0, 0, 0, 0)
+tabsScrollingFrame.Size = UDim2.new(1, 0, 1, 0)
+tabsScrollingFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+tabsScrollingFrame.ScrollBarThickness = 3
+tabsScrollingFrame.ScrollBarImageColor3 = COLORS.Line
+tabsScrollingFrame.ScrollingDirection = Enum.ScrollingDirection.X
+tabsScrollingFrame.ScrollBarImageTransparency = 0.5
+tabsScrollingFrame.ZIndex = tabPanel.ZIndex + 1
+
+local tabsContainer = Instance.new("Frame")
+tabsContainer.Name = "TabsContainer"
+tabsContainer.Parent = tabsScrollingFrame
+tabsContainer.BackgroundTransparency = 1
+tabsContainer.Size = UDim2.new(1, 0, 1, 0)
+tabsContainer.Position = UDim2.new(0, 0, 0, 0)
+tabsContainer.ZIndex = tabsScrollingFrame.ZIndex + 1
+
+local tabsListLayout = Instance.new("UIListLayout")
+tabsListLayout.Parent = tabsContainer
+tabsListLayout.FillDirection = Enum.FillDirection.Horizontal
+tabsListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+tabsListLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+tabsListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+tabsListLayout.Padding = UDim.new(0, 8)
+
 local contentFrame = Instance.new("Frame")
 contentFrame.Name = "ContentFrame"
 contentFrame.Parent = windowFrame
 contentFrame.BackgroundTransparency = 1
 contentFrame.BorderSizePixel = 0
-contentFrame.Position = UDim2.new(0, 9, 0, 45)
-contentFrame.Size = UDim2.new(1, -18, 1, -54)
+contentFrame.Position = UDim2.new(0, 9, 0, 95)
+contentFrame.Size = UDim2.new(1, -18, 1, -104)
 contentFrame.ZIndex = windowFrame.ZIndex + 1
 
-local contentScrollingFrame = Instance.new("ScrollingFrame")
-contentScrollingFrame.Name = "ContentScrollingFrame"
-contentScrollingFrame.Parent = contentFrame
-contentScrollingFrame.BackgroundTransparency = 1
-contentScrollingFrame.BorderSizePixel = 0
-contentScrollingFrame.Size = UDim2.new(1, 0, 1, 0)
-contentScrollingFrame.ScrollBarThickness = 4
-contentScrollingFrame.ScrollBarImageColor3 = COLORS.Line
-contentScrollingFrame.ScrollBarImageTransparency = 0.5
-contentScrollingFrame.ZIndex = contentFrame.ZIndex + 1
-contentScrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-contentScrollingFrame.VerticalScrollBarInset = Enum.ScrollBarInset.Always
+local tabButtons = {}
+local tabContents = {}
+local currentTab = "Main"
 
-local contentLayout = Instance.new("UIListLayout")
-contentLayout.Parent = contentScrollingFrame
-contentLayout.FillDirection = Enum.FillDirection.Vertical
-contentLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-contentLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
-contentLayout.Padding = UDim.new(0, 8)
+local function updateCanvasSize()
+    local totalWidth = 0
+    for _, button in pairs(tabButtons) do
+        totalWidth = totalWidth + button.AbsoluteSize.X + 8
+    end
+    tabsScrollingFrame.CanvasSize = UDim2.new(0, totalWidth, 0, 0)
+    
+    if totalWidth < tabsScrollingFrame.AbsoluteSize.X then
+        tabsContainer.Size = UDim2.new(0, totalWidth, 1, 0)
+        tabsContainer.Position = UDim2.new(0.5, -totalWidth/2, 0, 0)
+    else
+        tabsContainer.Size = UDim2.new(1, 0, 1, 0)
+        tabsContainer.Position = UDim2.new(0, 0, 0, 0)
+    end
+end
 
-contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    contentScrollingFrame.CanvasSize = UDim2.new(0, 0, 0, contentLayout.AbsoluteContentSize.Y + 10)
+local function switchTab(tabName)
+    for name, content in pairs(tabContents) do
+        content.Visible = false
+    end
+    
+    for name, button in pairs(tabButtons) do
+        if name == tabName then
+            button.BackgroundColor3 = COLORS.TabActive
+            button.TextColor3 = COLORS.Text
+            local stroke = button:FindFirstChild("UIStroke")
+            if stroke then
+                stroke.Color = Color3.fromRGB(100, 200, 100)
+            end
+        else
+            button.BackgroundColor3 = COLORS.TabDefault
+            button.TextColor3 = COLORS.Text
+            local stroke = button:FindFirstChild("UIStroke")
+            if stroke then
+                stroke.Color = COLORS.Border
+            end
+        end
+    end
+    
+    if tabContents[tabName] then
+        tabContents[tabName].Visible = true
+    end
+    
+    currentTab = tabName
+    playButtonSound()
+end
+
+local function createProfileContainer(parentFrame)
+    local profileContainer = Instance.new("Frame")
+    profileContainer.Name = "ProfileContainer"
+    profileContainer.Parent = parentFrame
+    profileContainer.BackgroundColor3 = COLORS.ProfileBg
+    profileContainer.BorderSizePixel = 0
+    profileContainer.Size = UDim2.new(1, -20, 0, 140)
+    profileContainer.LayoutOrder = 1
+    
+    createUICorner(profileContainer)
+    createUIStroke(profileContainer, COLORS.Border, 2)
+    
+    local profileTitle = Instance.new("TextLabel")
+    profileTitle.Name = "ProfileTitle"
+    profileTitle.Parent = profileContainer
+    profileTitle.Text = "PROFILE"
+    profileTitle.Font = Enum.Font.FredokaOne
+    profileTitle.TextSize = 14
+    profileTitle.TextColor3 = COLORS.Text
+    profileTitle.BackgroundTransparency = 1
+    profileTitle.Position = UDim2.new(0, 10, 0, 8)
+    profileTitle.Size = UDim2.new(1, -20, 0, 20)
+    profileTitle.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local profileLine = Instance.new("Frame")
+    profileLine.Name = "ProfileSeparator"
+    profileLine.Parent = profileContainer
+    profileLine.BackgroundColor3 = COLORS.Separator
+    profileLine.BorderSizePixel = 0
+    profileLine.Position = UDim2.new(0, 10, 0, 32)
+    profileLine.Size = UDim2.new(1, -20, 0, 1)
+    createUICorner(profileLine)
+    
+    local profileContent = Instance.new("Frame")
+    profileContent.Name = "ProfileContent"
+    profileContent.Parent = profileContainer
+    profileContent.BackgroundTransparency = 1
+    profileContent.Position = UDim2.new(0, 10, 0, 40)
+    profileContent.Size = UDim2.new(1, -20, 1, -50)
+    
+    local avatarFrame = Instance.new("Frame")
+    avatarFrame.Name = "AvatarFrame"
+    avatarFrame.Parent = profileContent
+    avatarFrame.BackgroundColor3 = Color3.fromRGB(30, 28, 45)
+    avatarFrame.BorderSizePixel = 0
+    avatarFrame.Position = UDim2.new(0, 0, 0, 0)
+    avatarFrame.Size = UDim2.new(0, 60, 0, 60)
+    createUICorner(avatarFrame, UDim.new(0, 6))
+    
+    local avatarImage = Instance.new("ImageLabel")
+    avatarImage.Name = "AvatarImage"
+    avatarImage.Parent = avatarFrame
+    avatarImage.BackgroundTransparency = 1
+    avatarImage.Size = UDim2.new(1, 0, 1, 0)
+    avatarImage.Position = UDim2.new(0, 0, 0, 0)
+    avatarImage.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId,
+        Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+    avatarImage.ScaleType = Enum.ScaleType.Crop
+    createUICorner(avatarImage, UDim.new(0, 6))
+    
+    local infoContainer = Instance.new("Frame")
+    infoContainer.Name = "InfoContainer"
+    infoContainer.Parent = profileContent
+    infoContainer.BackgroundTransparency = 1
+    infoContainer.Position = UDim2.new(0, 70, 0, 0)
+    infoContainer.Size = UDim2.new(1, -70, 1, 0)
+    
+    local usernameLabel = Instance.new("TextLabel")
+    usernameLabel.Name = "UsernameLabel"
+    usernameLabel.Parent = infoContainer
+    usernameLabel.Text = "@" .. LocalPlayer.Name
+    usernameLabel.Font = Enum.Font.FredokaOne
+    usernameLabel.TextSize = 16
+    usernameLabel.TextColor3 = COLORS.Text
+    usernameLabel.BackgroundTransparency = 1
+    usernameLabel.Position = UDim2.new(0, 0, 0, 0)
+    usernameLabel.Size = UDim2.new(1, 0, 0, 20)
+    usernameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local displayNameLabel = Instance.new("TextLabel")
+    displayNameLabel.Name = "DisplayNameLabel"
+    displayNameLabel.Parent = infoContainer
+    displayNameLabel.Text = LocalPlayer.DisplayName
+    displayNameLabel.Font = Enum.Font.FredokaOne
+    displayNameLabel.TextSize = 12
+    displayNameLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
+    displayNameLabel.BackgroundTransparency = 1
+    displayNameLabel.Position = UDim2.new(0, 0, 0, 22)
+    displayNameLabel.Size = UDim2.new(1, 0, 0, 16)
+    displayNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local executorLabel = Instance.new("TextLabel")
+    executorLabel.Name = "ExecutorLabel"
+    executorLabel.Parent = infoContainer
+    executorLabel.Text = "Executor: " .. EXECUTOR_INFO.Name
+    executorLabel.Font = Enum.Font.FredokaOne
+    executorLabel.TextSize = 12
+    executorLabel.TextColor3 = EXECUTOR_INFO.Color
+    executorLabel.BackgroundTransparency = 1
+    executorLabel.Position = UDim2.new(0, 0, 0, 42)
+    executorLabel.Size = UDim2.new(1, 0, 0, 16)
+    executorLabel.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local serverInfo = getServerInfo()
+    
+    local serverIdLabel = Instance.new("TextLabel")
+    serverIdLabel.Name = "ServerIdLabel"
+    serverIdLabel.Parent = infoContainer
+    serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
+    serverIdLabel.Font = Enum.Font.FredokaOne
+    serverIdLabel.TextSize = 12
+    serverIdLabel.TextColor3 = COLORS.ServerId
+    serverIdLabel.BackgroundTransparency = 1
+    serverIdLabel.Position = UDim2.new(0, 0, 0, 62)
+    serverIdLabel.Size = UDim2.new(1, 0, 0, 16)
+    serverIdLabel.TextXAlignment = Enum.TextXAlignment.Left
+    serverIdLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    
+    local placeIdLabel = Instance.new("TextLabel")
+    placeIdLabel.Name = "PlaceIdLabel"
+    placeIdLabel.Parent = infoContainer
+    placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
+    placeIdLabel.Font = Enum.Font.FredokaOne
+    placeIdLabel.TextSize = 12
+    placeIdLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
+    placeIdLabel.BackgroundTransparency = 1
+    placeIdLabel.Position = UDim2.new(0, 0, 0, 82)
+    placeIdLabel.Size = UDim2.new(0.5, -5, 0, 16)
+    placeIdLabel.TextXAlignment = Enum.TextXAlignment.Left
+    placeIdLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    
+    local fpsLabel = Instance.new("TextLabel")
+    fpsLabel.Name = "FPSLabel"
+    fpsLabel.Parent = infoContainer
+    fpsLabel.Text = "FPS: " .. getFPS()
+    fpsLabel.Font = Enum.Font.FredokaOne
+    fpsLabel.TextSize = 12
+    fpsLabel.TextColor3 = getFPSColor(getFPS())
+    fpsLabel.BackgroundTransparency = 1
+    fpsLabel.Position = UDim2.new(0.5, 5, 0, 82)
+    fpsLabel.Size = UDim2.new(0.5, -5, 0, 16)
+    fpsLabel.TextXAlignment = Enum.TextXAlignment.Right
+    
+    local function updateFPS()
+        local lastUpdate = tick()
+        local frameCount = 0
+        
+        local renderSteppedConnection = RunService.RenderStepped:Connect(function()
+            frameCount = frameCount + 1
+            local currentTime = tick()
+            local elapsedTime = currentTime - lastUpdate
+            
+            if elapsedTime >= 1 then
+                local fps = math.floor(frameCount / elapsedTime)
+                frameCount = 0
+                lastUpdate = currentTime
+                
+                if fpsLabel then
+                    fpsLabel.Text = "FPS: " .. fps
+                    fpsLabel.TextColor3 = getFPSColor(fps)
+                end
+            end
+        end)
+        
+        return renderSteppedConnection
+    end
+    
+    local function updateServerInfo()
+        local serverInfo = getServerInfo()
+        if serverIdLabel then
+            serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
+        end
+        if placeIdLabel then
+            placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
+        end
+    end
+    
+    local fpsConnection = updateFPS()
+    local serverUpdateConnection
+    serverUpdateConnection = RunService.Heartbeat:Connect(function()
+        if tick() % 5 < 0.1 then
+            updateServerInfo()
+        end
+    end)
+    
+    return profileContainer, fpsLabel, fpsConnection, serverUpdateConnection
+end
+
+local function createSlidersAndResetButton(parentFrame)
+    local slidersContainer = Instance.new("Frame")
+    slidersContainer.Name = "SlidersContainer"
+    slidersContainer.Parent = parentFrame
+    slidersContainer.BackgroundColor3 = COLORS.ProfileBg
+    slidersContainer.BorderSizePixel = 0
+    slidersContainer.Size = UDim2.new(1, -20, 0, 220)
+    slidersContainer.LayoutOrder = 2
+    
+    createUICorner(slidersContainer)
+    createUIStroke(slidersContainer, COLORS.Border, 2)
+    
+    local slidersTitle = Instance.new("TextLabel")
+    slidersTitle.Name = "SlidersTitle"
+    slidersTitle.Parent = slidersContainer
+    slidersTitle.Text = "PLAYER SETTINGS"
+    slidersTitle.Font = Enum.Font.FredokaOne
+    slidersTitle.TextSize = 14
+    slidersTitle.TextColor3 = COLORS.Text
+    slidersTitle.BackgroundTransparency = 1
+    slidersTitle.Position = UDim2.new(0, 10, 0, 8)
+    slidersTitle.Size = UDim2.new(1, -20, 0, 20)
+    slidersTitle.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local slidersLine = Instance.new("Frame")
+    slidersLine.Name = "SlidersSeparator"
+    slidersLine.Parent = slidersContainer
+    slidersLine.BackgroundColor3 = COLORS.Separator
+    slidersLine.BorderSizePixel = 0
+    slidersLine.Position = UDim2.new(0, 10, 0, 32)
+    slidersLine.Size = UDim2.new(1, -20, 0, 1)
+    createUICorner(slidersLine)
+    
+    local slidersContent = Instance.new("Frame")
+    slidersContent.Name = "SlidersContent"
+    slidersContent.Parent = slidersContainer
+    slidersContent.BackgroundTransparency = 1
+    slidersContent.Position = UDim2.new(0, 10, 0, 40)
+    slidersContent.Size = UDim2.new(1, -20, 1, -50)
+    
+    local slidersLayout = Instance.new("UIListLayout")
+    slidersLayout.Parent = slidersContent
+    slidersLayout.FillDirection = Enum.FillDirection.Vertical
+    slidersLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    slidersLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+    slidersLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    slidersLayout.Padding = UDim.new(0, 8)
+    
+    local speedSlider = createSlider(slidersContent, {
+        Name = "Walk Speed",
+        Min = 16,
+        Max = 100,
+        Default = DEFAULT_WALKSPEED,
+        LayoutOrder = 1,
+        Callback = function(value)
+            currentWalkSpeed = value
+            if isCustomSpeedEnabled then
+                setWalkSpeed(currentWalkSpeed)
+            end
+        end
+    })
+    
+    local speedToggle = createToggle(slidersContent, {
+        Name = "Enable Custom Speed",
+        Default = false,
+        LayoutOrder = 2,
+        Callback = function(state)
+            isCustomSpeedEnabled = state
+            if isCustomSpeedEnabled then
+                setWalkSpeed(currentWalkSpeed)
+            else
+                setWalkSpeed(DEFAULT_WALKSPEED)
+            end
+        end
+    })
+    
+    local jumpSlider = createSlider(slidersContent, {
+        Name = "Jump Power",
+        Min = 50,
+        Max = 100,
+        Default = DEFAULT_JUMPPOWER,
+        LayoutOrder = 3,
+        Callback = function(value)
+            currentJumpPower = value
+            if isCustomJumpEnabled then
+                setJumpPower(currentJumpPower)
+            end
+        end
+    })
+    
+    local jumpToggle = createToggle(slidersContent, {
+        Name = "Enable Custom Jump",
+        Default = false,
+        LayoutOrder = 4,
+        Callback = function(state)
+            isCustomJumpEnabled = state
+            if isCustomJumpEnabled then
+                setJumpPower(currentJumpPower)
+            else
+                setJumpPower(DEFAULT_JUMPPOWER)
+            end
+        end
+    })
+    
+    local resetButton = Instance.new("TextButton")
+    resetButton.Name = "ResetButton"
+    resetButton.Parent = slidersContent
+    resetButton.BackgroundColor3 = Color3.fromRGB(45, 43, 60)
+    resetButton.BorderSizePixel = 0
+    resetButton.Size = UDim2.new(1, 0, 0, 35)
+    resetButton.Position = UDim2.new(0, 0, 0, 180)
+    resetButton.Text = "Reset All"
+    resetButton.Font = Enum.Font.FredokaOne
+    resetButton.TextSize = 16
+    resetButton.TextColor3 = COLORS.Text
+    resetButton.AutoButtonColor = false
+    resetButton.LayoutOrder = 5
+    
+    createUICorner(resetButton, UDim.new(0, 6))
+    
+    local buttonStroke = Instance.new("UIStroke")
+    buttonStroke.Color = COLORS.Border
+    buttonStroke.Thickness = 2
+    buttonStroke.Transparency = 0.1
+    buttonStroke.LineJoinMode = Enum.LineJoinMode.Round
+    buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    buttonStroke.Parent = resetButton
+    
+    resetButton.MouseButton1Click:Connect(function()
+        playButtonSound()
+        
+        speedSlider.SetValue(DEFAULT_WALKSPEED)
+        jumpSlider.SetValue(DEFAULT_JUMPPOWER)
+        
+        speedToggle.SetState(false)
+        jumpToggle.SetState(false)
+        
+        currentWalkSpeed = DEFAULT_WALKSPEED
+        currentJumpPower = DEFAULT_JUMPPOWER
+        isCustomSpeedEnabled = false
+        isCustomJumpEnabled = false
+        
+        setWalkSpeed(DEFAULT_WALKSPEED)
+        setJumpPower(DEFAULT_JUMPPOWER)
+    end)
+    
+    resetButton.MouseEnter:Connect(function()
+        local tweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        local tween = TweenService:Create(resetButton, tweenInfo, {
+            BackgroundColor3 = Color3.fromRGB(55, 53, 70)
+        })
+        tween:Play()
+    end)
+    
+    resetButton.MouseLeave:Connect(function()
+        local tweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        local tween = TweenService:Create(resetButton, tweenInfo, {
+            BackgroundColor3 = Color3.fromRGB(45, 43, 60)
+        })
+        tween:Play()
+    end)
+    
+    updatePlayerCharacter()
+    
+    return {
+        Container = slidersContainer,
+        SpeedSlider = speedSlider,
+        JumpSlider = jumpSlider,
+        SpeedToggle = speedToggle,
+        JumpToggle = jumpToggle,
+        ResetButton = resetButton
+    }
+end
+
+task.spawn(function()
+    updatePlayerCharacter()
+    
+    if isCustomSpeedEnabled then
+        setWalkSpeed(currentWalkSpeed)
+    end
+    if isCustomJumpEnabled then
+        setJumpPower(currentJumpPower)
+    end
 end)
 
-local profileContainer = Instance.new("Frame")
-profileContainer.Name = "ProfileContainer"
-profileContainer.Parent = contentScrollingFrame
-profileContainer.BackgroundColor3 = COLORS.ProfileBg
-profileContainer.BorderSizePixel = 0
-profileContainer.Size = UDim2.new(1, 0, 0, 140)
-profileContainer.LayoutOrder = 1
-
-createUICorner(profileContainer)
-createUIStroke(profileContainer, COLORS.Border, 2)
-
-local profileTitle = Instance.new("TextLabel")
-profileTitle.Name = "ProfileTitle"
-profileTitle.Parent = profileContainer
-profileTitle.Text = "PROFILE"
-profileTitle.Font = Enum.Font.FredokaOne
-profileTitle.TextSize = 14
-profileTitle.TextColor3 = COLORS.Text
-profileTitle.BackgroundTransparency = 1
-profileTitle.Position = UDim2.new(0, 10, 0, 8)
-profileTitle.Size = UDim2.new(1, -20, 0, 20)
-profileTitle.TextXAlignment = Enum.TextXAlignment.Left
-
-local profileLine = Instance.new("Frame")
-profileLine.Name = "ProfileSeparator"
-profileLine.Parent = profileContainer
-profileLine.BackgroundColor3 = COLORS.Separator
-profileLine.BorderSizePixel = 0
-profileLine.Position = UDim2.new(0, 10, 0, 32)
-profileLine.Size = UDim2.new(1, -20, 0, 1)
-createUICorner(profileLine)
-
-local profileContent = Instance.new("Frame")
-profileContent.Name = "ProfileContent"
-profileContent.Parent = profileContainer
-profileContent.BackgroundTransparency = 1
-profileContent.Position = UDim2.new(0, 10, 0, 40)
-profileContent.Size = UDim2.new(1, -20, 1, -50)
-
-local avatarFrame = Instance.new("Frame")
-avatarFrame.Name = "AvatarFrame"
-avatarFrame.Parent = profileContent
-avatarFrame.BackgroundColor3 = Color3.fromRGB(30, 28, 45)
-avatarFrame.BorderSizePixel = 0
-avatarFrame.Position = UDim2.new(0, 0, 0, 0)
-avatarFrame.Size = UDim2.new(0, 60, 0, 60)
-createUICorner(avatarFrame, UDim.new(0, 6))
-
-local avatarImage = Instance.new("ImageLabel")
-avatarImage.Name = "AvatarImage"
-avatarImage.Parent = avatarFrame
-avatarImage.BackgroundTransparency = 1
-avatarImage.Size = UDim2.new(1, 0, 1, 0)
-avatarImage.Position = UDim2.new(0, 0, 0, 0)
-avatarImage.Image = Players:GetUserThumbnailAsync(Players.LocalPlayer.UserId,
-    Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
-avatarImage.ScaleType = Enum.ScaleType.Crop
-createUICorner(avatarImage, UDim.new(0, 6))
-
-local infoContainer = Instance.new("Frame")
-infoContainer.Name = "InfoContainer"
-infoContainer.Parent = profileContent
-infoContainer.BackgroundTransparency = 1
-infoContainer.Position = UDim2.new(0, 70, 0, 0)
-infoContainer.Size = UDim2.new(1, -70, 1, 0)
-
-local usernameLabel = Instance.new("TextLabel")
-usernameLabel.Name = "UsernameLabel"
-usernameLabel.Parent = infoContainer
-usernameLabel.Text = "@" .. Players.LocalPlayer.Name
-usernameLabel.Font = Enum.Font.FredokaOne
-usernameLabel.TextSize = 16
-usernameLabel.TextColor3 = COLORS.Text
-usernameLabel.BackgroundTransparency = 1
-usernameLabel.Position = UDim2.new(0, 0, 0, 0)
-usernameLabel.Size = UDim2.new(1, 0, 0, 20)
-usernameLabel.TextXAlignment = Enum.TextXAlignment.Left
-
-local displayNameLabel = Instance.new("TextLabel")
-displayNameLabel.Name = "DisplayNameLabel"
-displayNameLabel.Parent = infoContainer
-displayNameLabel.Text = Players.LocalPlayer.DisplayName
-displayNameLabel.Font = Enum.Font.FredokaOne
-displayNameLabel.TextSize = 12
-displayNameLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
-displayNameLabel.BackgroundTransparency = 1
-displayNameLabel.Position = UDim2.new(0, 0, 0, 22)
-displayNameLabel.Size = UDim2.new(1, 0, 0, 16)
-displayNameLabel.TextXAlignment = Enum.TextXAlignment.Left
-
-local executorLabel = Instance.new("TextLabel")
-executorLabel.Name = "ExecutorLabel"
-executorLabel.Parent = infoContainer
-executorLabel.Text = "Executor: " .. EXECUTOR_INFO.Name
-executorLabel.Font = Enum.Font.FredokaOne
-executorLabel.TextSize = 12
-executorLabel.TextColor3 = EXECUTOR_INFO.Color
-executorLabel.BackgroundTransparency = 1
-executorLabel.Position = UDim2.new(0, 0, 0, 42)
-executorLabel.Size = UDim2.new(1, 0, 0, 16)
-executorLabel.TextXAlignment = Enum.TextXAlignment.Left
-
-local serverInfo = getServerInfo()
-
-local serverIdLabel = Instance.new("TextLabel")
-serverIdLabel.Name = "ServerIdLabel"
-serverIdLabel.Parent = infoContainer
-serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
-serverIdLabel.Font = Enum.Font.FredokaOne
-serverIdLabel.TextSize = 12
-serverIdLabel.TextColor3 = COLORS.ServerId
-serverIdLabel.BackgroundTransparency = 1
-serverIdLabel.Position = UDim2.new(0, 0, 0, 62)
-serverIdLabel.Size = UDim2.new(1, 0, 0, 16)
-serverIdLabel.TextXAlignment = Enum.TextXAlignment.Left
-serverIdLabel.TextTruncate = Enum.TextTruncate.AtEnd
-
-local placeIdLabel = Instance.new("TextLabel")
-placeIdLabel.Name = "PlaceIdLabel"
-placeIdLabel.Parent = infoContainer
-placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
-placeIdLabel.Font = Enum.Font.FredokaOne
-placeIdLabel.TextSize = 12
-placeIdLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
-placeIdLabel.BackgroundTransparency = 1
-placeIdLabel.Position = UDim2.new(0, 0, 0, 82)
-placeIdLabel.Size = UDim2.new(0.5, -5, 0, 16)
-placeIdLabel.TextXAlignment = Enum.TextXAlignment.Left
-placeIdLabel.TextTruncate = Enum.TextTruncate.AtEnd
-
-local fpsLabel = Instance.new("TextLabel")
-fpsLabel.Name = "FPSLabel"
-fpsLabel.Parent = infoContainer
-fpsLabel.Text = "FPS: " .. getFPS()
-fpsLabel.Font = Enum.Font.FredokaOne
-fpsLabel.TextSize = 12
-fpsLabel.TextColor3 = getFPSColor(getFPS())
-fpsLabel.BackgroundTransparency = 1
-fpsLabel.Position = UDim2.new(0.5, 5, 0, 82)
-fpsLabel.Size = UDim2.new(0.5, -5, 0, 16)
-fpsLabel.TextXAlignment = Enum.TextXAlignment.Right
-
-local function updateFPS()
-    local lastUpdate = tick()
-    local frameCount = 0
-    local renderSteppedConnection
+for i, tabName in ipairs(TABS) do
+    local tabButton = Instance.new("TextButton")
+    tabButton.Name = tabName .. "Tab"
+    tabButton.Parent = tabsContainer
+    tabButton.Text = tabName
+    tabButton.Font = Enum.Font.FredokaOne
+    tabButton.TextSize = 14
+    tabButton.TextColor3 = COLORS.Text
+    tabButton.BackgroundColor3 = COLORS.TabDefault
+    tabButton.BorderSizePixel = 0
+    tabButton.Size = UDim2.new(0, 65, 0, 28)
+    tabButton.AutoButtonColor = false
+    tabButton.ZIndex = tabsContainer.ZIndex + 1
     
-    renderSteppedConnection = RunService.RenderStepped:Connect(function()
-        frameCount = frameCount + 1
-        local currentTime = tick()
-        local elapsedTime = currentTime - lastUpdate
+    createUICorner(tabButton, UDim.new(0, 6))
+    createUIStroke(tabButton, COLORS.Border, 1)
+    
+    local tabContent = Instance.new("ScrollingFrame")
+    tabContent.Name = tabName .. "Content"
+    tabContent.Parent = contentFrame
+    tabContent.BackgroundTransparency = 1
+    tabContent.BorderSizePixel = 0
+    tabContent.Size = UDim2.new(1, 0, 1, 0)
+    tabContent.Visible = i == 1
+    tabContent.ScrollBarThickness = 4
+    tabContent.ScrollBarImageColor3 = COLORS.Line
+    tabContent.ScrollBarImageTransparency = 0.5
+    tabContent.ZIndex = contentFrame.ZIndex + 1
+    tabContent.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    tabContent.VerticalScrollBarInset = Enum.ScrollBarInset.Always
+    tabContent.ScrollingEnabled = true
+    
+    local contentLayout = Instance.new("UIListLayout")
+    contentLayout.Parent = tabContent
+    contentLayout.FillDirection = Enum.FillDirection.Vertical
+    contentLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    contentLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+    contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    contentLayout.Padding = UDim.new(0, 8)
+    
+    contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        tabContent.CanvasSize = UDim2.new(0, 0, 0, contentLayout.AbsoluteContentSize.Y + 10)
+    end)
+    
+    if tabName == "Main" then
+        createProfileContainer(tabContent)
+        createSlidersAndResetButton(tabContent)
+    end
+    
+    if tabName == "Visual" then
+        local espContainer = Instance.new("Frame")
+        espContainer.Name = "ESPContainer"
+        espContainer.Parent = tabContent
+        espContainer.BackgroundColor3 = COLORS.ProfileBg
+        espContainer.BorderSizePixel = 0
+        espContainer.Size = UDim2.new(1, -20, 0, 120)
+        espContainer.LayoutOrder = 1
         
-        if elapsedTime >= 1 then
-            local fps = math.floor(frameCount / elapsedTime)
-            frameCount = 0
-            lastUpdate = currentTime
-            
-            if fpsLabel then
-                fpsLabel.Text = "FPS: " .. fps
-                fpsLabel.TextColor3 = getFPSColor(fps)
+        createUICorner(espContainer)
+        createUIStroke(espContainer, COLORS.Border, 2)
+        
+        local espTitle = Instance.new("TextLabel")
+        espTitle.Name = "ESPTitle"
+        espTitle.Parent = espContainer
+        espTitle.Text = "ESP"
+        espTitle.Font = Enum.Font.FredokaOne
+        espTitle.TextSize = 14
+        espTitle.TextColor3 = COLORS.Text
+        espTitle.BackgroundTransparency = 1
+        espTitle.Position = UDim2.new(0, 10, 0, 8)
+        espTitle.Size = UDim2.new(1, -20, 0, 20)
+        espTitle.TextXAlignment = Enum.TextXAlignment.Left
+        
+        local espLine = Instance.new("Frame")
+        espLine.Name = "ESPSeparator"
+        espLine.Parent = espContainer
+        espLine.BackgroundColor3 = COLORS.Separator
+        espLine.BorderSizePixel = 0
+        espLine.Position = UDim2.new(0, 10, 0, 32)
+        espLine.Size = UDim2.new(1, -20, 0, 1)
+        createUICorner(espLine)
+        
+        local togglesContainer = Instance.new("Frame")
+        togglesContainer.Name = "TogglesContainer"
+        togglesContainer.Parent = espContainer
+        togglesContainer.BackgroundTransparency = 1
+        togglesContainer.Position = UDim2.new(0, 10, 0, 40)
+        togglesContainer.Size = UDim2.new(1, -20, 1, -50)
+        
+        local togglesLayout = Instance.new("UIListLayout")
+        togglesLayout.Parent = togglesContainer
+        togglesLayout.FillDirection = Enum.FillDirection.Vertical
+        togglesLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+        togglesLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+        togglesLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        togglesLayout.Padding = UDim.new(0, 8)
+        
+        createToggle(togglesContainer, {
+            Name = "ESP Player",
+            Default = false,
+            LayoutOrder = 1,
+            Callback = function(state)
+                ESPManager:SetAllESP(state)
+            end
+        })
+        
+        createToggle(togglesContainer, {
+            Name = "Esp Highlight",
+            Default = false,
+            LayoutOrder = 2,
+            Callback = function(state)
+                ESPConfig.HighlightMurderer = state
+                ESPConfig.HighlightSheriff = state
+                ESPConfig.HighlightInnocent = state
+                
+                if IsAnyESPEnabled() then
+                    UpdateESP()
+                else
+                    ClearAllESP()
+                end
+            end
+        })
+    end
+    
+    tabButtons[tabName] = tabButton
+    tabContents[tabName] = tabContent
+    
+    tabButton.MouseEnter:Connect(function()
+        if currentTab ~= tabName then
+            tabButton.BackgroundColor3 = COLORS.TabHover
+            local stroke = tabButton:FindFirstChild("UIStroke")
+            if stroke then
+                stroke.Color = Color3.fromRGB(150, 150, 160)
             end
         end
     end)
     
-    return renderSteppedConnection
+    tabButton.MouseLeave:Connect(function()
+        if currentTab ~= tabName then
+            tabButton.BackgroundColor3 = COLORS.TabDefault
+            local stroke = tabButton:FindFirstChild("UIStroke")
+            if stroke then
+                stroke.Color = COLORS.Border
+            end
+        end
+    end)
+    
+    tabButton.MouseButton1Click:Connect(function()
+        switchTab(tabName)
+        for name, button in pairs(tabButtons) do
+            local stroke = button:FindFirstChild("UIStroke")
+            if stroke then
+                if name == tabName then
+                    stroke.Color = Color3.fromRGB(100, 200, 100)
+                else
+                    stroke.Color = COLORS.Border
+                end
+            end
+        end
+    end)
 end
 
-local function updateServerInfo()
-    local serverInfo = getServerInfo()
-    if serverIdLabel then
-        serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
-    end
-    if placeIdLabel then
-        placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
-    end
-end
-
-local fpsConnection = updateFPS()
-local serverUpdateConnection
-serverUpdateConnection = RunService.Heartbeat:Connect(function()
-    if tick() % 5 < 0.1 then
-        updateServerInfo()
-    end
+task.spawn(function()
+    task.wait(0.1)
+    updateCanvasSize()
 end)
+
+switchTab("Main")
 
 local function createIcon()
     local iconImageLabel = Instance.new("ImageLabel")
@@ -640,6 +1797,12 @@ local LMG2L = {
     isWindowOpen = function() 
         return isWindowOpen 
     end,
+    TABS = TABS,
+    currentTab = function() 
+        return currentTab 
+    end,
+    switchTab = switchTab,
+    addTab = function(tabName) end,
     DevIcon = iconImageLabel,
     updateIconPosition = updateIconPosition,
     updateIconSize = updateIconSize,
@@ -650,18 +1813,29 @@ local LMG2L = {
     getServerId = getServerId,
     updateFPS = function()
         local fps = getFPS()
-        if fpsLabel then
-            fpsLabel.Text = "FPS: " .. fps
-            fpsLabel.TextColor3 = getFPSColor(fps)
+        local profileContainer = windowFrame:FindFirstChild("MainContent") and 
+                               windowFrame:FindFirstChild("MainContent"):FindFirstChild("ProfileContainer")
+        if profileContainer then
+            local fpsLabel = profileContainer:FindFirstChild("FPSLabel")
+            if fpsLabel then
+                fpsLabel.Text = "FPS: " .. fps
+                fpsLabel.TextColor3 = getFPSColor(fps)
+            end
         end
     end,
     updateServerInfo = function()
         local serverInfo = getServerInfo()
-        if serverIdLabel then
-            serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
-        end
-        if placeIdLabel then
-            placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
+        local profileContainer = windowFrame:FindFirstChild("MainContent") and 
+                               windowFrame:FindFirstChild("MainContent"):FindFirstChild("ProfileContainer")
+        if profileContainer then
+            local serverIdLabel = profileContainer:FindFirstChild("ServerIdLabel")
+            local placeIdLabel = profileContainer:FindFirstChild("PlaceIdLabel")
+            if serverIdLabel then
+                serverIdLabel.Text = "Server ID: " .. tostring(serverInfo.ServerId)
+            end
+            if placeIdLabel then
+                placeIdLabel.Text = "Place ID: " .. tostring(serverInfo.PlaceId)
+            end
         end
     end,
     updateExecutorInfo = function(name, color)
@@ -673,15 +1847,41 @@ local LMG2L = {
         else
             EXECUTOR_INFO.Color = EXECUTOR_COLORS[name] or EXECUTOR_COLORS["Unknown"]
         end
-        if executorLabel then
-            executorLabel.Text = "Executor: " .. EXECUTOR_INFO.Name
-            executorLabel.TextColor3 = EXECUTOR_INFO.Color
+        local profileContainer = windowFrame:FindFirstChild("MainContent") and 
+                               windowFrame:FindFirstChild("MainContent"):FindFirstChild("ProfileContainer")
+        if profileContainer then
+            local executorLabel = profileContainer:FindFirstChild("ExecutorLabel")
+            if executorLabel then
+                executorLabel.Text = "Executor: " .. EXECUTOR_INFO.Name
+                executorLabel.TextColor3 = EXECUTOR_INFO.Color
+            end
         end
     end,
     getCurrentFPS = getFPS,
     getFPSColor = getFPSColor,
     getServerInfo = getServerInfo,
-    playButtonSound = playButtonSound
+    playButtonSound = playButtonSound,
+    
+    SetESP = function(enabled)
+        ESPManager:SetAllESP(enabled)
+    end,
+    ToggleESP = function()
+        local currentState = ESPManager.AllESPEnabled
+        ESPManager:SetAllESP(not currentState)
+        return not currentState
+    end,
+    GetESPState = function()
+        return ESPManager.AllESPEnabled
+    end,
+    CleanupESP = function()
+        ESPManager:Cleanup()
+    end,
+    CreateToggle = createToggle,
+    CreateSlider = createSlider
 }
+
+task.spawn(function()
+    updatePlayerCharacter()
+end)
 
 return LMG2L
